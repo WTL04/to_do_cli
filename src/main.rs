@@ -1,8 +1,8 @@
-use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use directories::ProjectDirs;
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
+    layout::{Alignment, Constraint, Layout},
     style::Stylize,
     text::Line,
     widgets::{Block, Borders, Clear, List, Paragraph},
@@ -33,6 +33,7 @@ fn get_path() -> PathBuf {
 }
 
 fn view(app: &App, frame: &mut Frame) {
+    // --- layout setup ---
     let [title_area, main_area, instructions_area] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Fill(1),
@@ -45,17 +46,20 @@ fn view(app: &App, frame: &mut Frame) {
             .spacing(1)
             .areas(main_area);
 
+    // --- title ---
     let title = Line::from(" TO DO Lists ".bold());
     frame.render_widget(Paragraph::new(title).centered(), title_area);
 
+    // --- instructions ---
     let instructions = Line::from(vec![
         " add ".into(),
-        " <a> ".bold(),
+        " <a> ".bold().blue(),
         " quit ".into(),
-        " <q> ".bold(),
+        " <q> ".bold().blue(),
     ]);
     frame.render_widget(Paragraph::new(instructions).centered(), instructions_area);
 
+    // --- left area, list view ---
     let names = app.store.view_my_lists().unwrap_or_else(|e| vec![e]);
     frame.render_widget(
         List::new(names).block(Block::new().borders(Borders::ALL).title(" Lists ")),
@@ -67,16 +71,17 @@ fn view(app: &App, frame: &mut Frame) {
         right_area,
     );
 
+    // --- add popup ---
     if app.show_add {
         let [_, mid, _] = Layout::vertical([
             Constraint::Fill(1),
-            Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Fill(1),
         ])
         .areas(frame.area());
         let [_, popup, _] = Layout::horizontal([
             Constraint::Fill(1),
-            Constraint::Percentage(60),
+            Constraint::Percentage(40),
             Constraint::Fill(1),
         ])
         .areas(mid);
@@ -85,12 +90,41 @@ fn view(app: &App, frame: &mut Frame) {
     }
 }
 
+fn handle_add_popup(app: &mut App, key: KeyEvent) {
+    match key.code {
+        KeyCode::Esc => app.show_add = false,
+        KeyCode::Enter => {
+            // parse input into string
+            let name = app.input.lines().join(" ").trim().to_string();
+
+            // create list into backend store
+            if !name.is_empty() {
+                let _ = app.store.create_list(name);
+            }
+
+            // reset input and toggle
+            app.input = TextArea::default();
+            app.show_add = false;
+        }
+
+        // track typed keys and store into TextArea
+        _ => {
+            app.input.input(key);
+        }
+    }
+}
+
 fn main() -> std::io::Result<()> {
+    // get path and load existing Store
     let path = get_path();
     let loaded_store = backend::load(&path);
 
+    // initialize textarea for inputting text
     let mut input = TextArea::default();
     input.set_placeholder_text("List name + Enter");
+    input.set_alignment(Alignment::Center);
+
+    // initialize app
     let mut app = App {
         store: loaded_store,
         show_add: false,
@@ -102,22 +136,11 @@ fn main() -> std::io::Result<()> {
             terminal.draw(|frame| view(&app, frame))?;
 
             match event::read()? {
+                // wait for key events
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
+                    //
                     if app.show_add {
-                        match key.code {
-                            KeyCode::Esc => app.show_add = false,
-                            KeyCode::Enter => {
-                                let name = app.input.lines().join(" ").trim().to_string();
-                                if !name.is_empty() {
-                                    let _ = app.store.create_list(name);
-                                }
-                                app.input = TextArea::default();
-                                app.show_add = false;
-                            }
-                            _ => {
-                                app.input.input(key);
-                            }
-                        }
+                        handle_add_popup(&mut app, key);
                     } else {
                         match key.code {
                             KeyCode::Char('q') => return Ok(()),
