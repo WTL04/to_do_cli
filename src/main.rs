@@ -1,23 +1,22 @@
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
+use crossterm::event::{
+    self,
+    Event::{self},
+    KeyCode::{self},
+    KeyEvent, KeyEventKind,
+};
 use directories::ProjectDirs;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout},
-    style::{Color, Style, Stylize},
+    style::{Color, Modifier, Style, Stylize},
     text::Line,
-    widgets::{Block, Borders, Clear, List, Paragraph},
+    widgets::{Block, Borders, Clear, List, ListState, Paragraph},
 };
 use ratatui_textarea::TextArea;
 use std::{fs, path::PathBuf};
 
 use crate::backend::Store;
 mod backend;
-
-struct App<'a> {
-    store: Store,
-    show_add: bool,
-    input: TextArea<'a>,
-}
 
 fn get_path() -> PathBuf {
     if let Some(proj) = ProjectDirs::from("", "", "to_do_cli") {
@@ -32,7 +31,7 @@ fn get_path() -> PathBuf {
     }
 }
 
-fn view(app: &App, frame: &mut Frame) {
+fn view(app: &mut App, frame: &mut Frame) {
     // --- layout setup ---
     let [title_area, main_area, instructions_area] = Layout::vertical([
         Constraint::Length(1),
@@ -47,20 +46,10 @@ fn view(app: &App, frame: &mut Frame) {
     frame.render_widget(Paragraph::new(title).centered(), title_area);
 
     // --- instructions ---
-    let instructions = Line::from(vec![
-        " add ".into(),
-        " <a> ".bold().blue(),
-        " quit ".into(),
-        " <q> ".bold().blue(),
-    ]);
-    frame.render_widget(Paragraph::new(instructions).centered(), instructions_area);
+    frame.render_widget(instructions_component(), instructions_area);
 
-    // --- left area, list view ---
-    let names = app.store.view_my_lists().unwrap_or_else(|e| vec![e]);
-    frame.render_widget(
-        List::new(names).block(Block::new().borders(Borders::ALL).title(" Lists ")),
-        main_area,
-    );
+    // --- main list view ---
+    frame.render_stateful_widget(main_list_component(app), main_area, &mut app.list_state);
 
     // --- add popup layout---
     if app.show_add {
@@ -72,7 +61,7 @@ fn view(app: &App, frame: &mut Frame) {
         .areas(frame.area());
         let [_, popup, _] = Layout::horizontal([
             Constraint::Fill(1),
-            Constraint::Percentage(40),
+            Constraint::Percentage(20),
             Constraint::Fill(1),
         ])
         .areas(mid);
@@ -82,7 +71,8 @@ fn view(app: &App, frame: &mut Frame) {
     }
 }
 
-fn new_input() -> TextArea<'static> {
+// --- components ---
+fn new_input_component() -> TextArea<'static> {
     // reset input and toggle
     let mut input = TextArea::default();
     input.set_placeholder_text("List name + Enter");
@@ -91,9 +81,25 @@ fn new_input() -> TextArea<'static> {
     input.set_block(
         Block::new()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Cyan)),
+            .border_style(Style::default()),
     );
     input
+}
+fn instructions_component() -> Paragraph<'static> {
+    let instructions_text = Line::from(vec![
+        " add ".into(),
+        " <a> ".bold().blue(),
+        " quit ".into(),
+        " <q> ".bold().blue(),
+    ]);
+    Paragraph::new(instructions_text).centered()
+}
+fn main_list_component(app: &mut App) -> List<'static> {
+    let names = app.store.view_my_lists().unwrap_or_else(|e| vec![e]);
+    List::new(names)
+        .block(Block::new().borders(Borders::ALL).title(" Lists "))
+        .highlight_symbol("> ")
+        .highlight_style(Modifier::REVERSED)
 }
 
 fn handle_add_popup(app: &mut App, key: KeyEvent) {
@@ -109,7 +115,7 @@ fn handle_add_popup(app: &mut App, key: KeyEvent) {
             }
 
             // reset input and toggle
-            app.input = new_input();
+            app.input = new_input_component();
             app.show_add = false;
         }
 
@@ -120,24 +126,36 @@ fn handle_add_popup(app: &mut App, key: KeyEvent) {
     }
 }
 
+struct App<'a> {
+    store: Store,
+    list_state: ListState,
+    show_add: bool,
+    input: TextArea<'a>,
+}
+
 fn main() -> std::io::Result<()> {
     // get path and load existing Store
     let path = get_path();
     let loaded_store = backend::load(&path);
 
     // initialize textarea for inputting text
-    let input = new_input();
+    let input = new_input_component();
+
+    // --- initialize list selection state ---
+    let mut state = ListState::default();
+    state.select_first();
 
     // initialize app
     let mut app = App {
         store: loaded_store,
+        list_state: state,
         show_add: false,
         input,
     };
 
     ratatui::run(|terminal| -> std::io::Result<()> {
         loop {
-            terminal.draw(|frame| view(&app, frame))?;
+            terminal.draw(|frame| view(&mut app, frame))?;
 
             match event::read()? {
                 // wait for key events
@@ -149,6 +167,9 @@ fn main() -> std::io::Result<()> {
                         match key.code {
                             KeyCode::Char('q') => return Ok(()),
                             KeyCode::Char('a') => app.show_add = true,
+                            KeyCode::Down | KeyCode::Char('j') => app.list_state.select_next(),
+                            KeyCode::Up | KeyCode::Char('k') => app.list_state.select_previous(),
+
                             _ => {}
                         }
                     }
