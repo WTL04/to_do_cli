@@ -3,7 +3,7 @@ use directories::ProjectDirs;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Layout},
-    style::Stylize,
+    style::{Color, Style, Stylize},
     text::Line,
     widgets::{Block, Borders, Clear, List, Paragraph},
 };
@@ -39,12 +39,8 @@ fn view(app: &App, frame: &mut Frame) {
         Constraint::Fill(1),
         Constraint::Length(1),
     ])
+    .horizontal_margin(50)
     .areas(frame.area());
-
-    let [left_area, right_area] =
-        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .spacing(1)
-            .areas(main_area);
 
     // --- title ---
     let title = Line::from(" TO DO Lists ".bold());
@@ -63,19 +59,14 @@ fn view(app: &App, frame: &mut Frame) {
     let names = app.store.view_my_lists().unwrap_or_else(|e| vec![e]);
     frame.render_widget(
         List::new(names).block(Block::new().borders(Borders::ALL).title(" Lists ")),
-        left_area,
+        main_area,
     );
 
-    frame.render_widget(
-        Paragraph::new("Select a list").block(Block::new().borders(Borders::ALL).title(" Items ")),
-        right_area,
-    );
-
-    // --- add popup ---
+    // --- add popup layout---
     if app.show_add {
         let [_, mid, _] = Layout::vertical([
             Constraint::Fill(1),
-            Constraint::Length(1),
+            Constraint::Length(4),
             Constraint::Fill(1),
         ])
         .areas(frame.area());
@@ -85,9 +76,24 @@ fn view(app: &App, frame: &mut Frame) {
             Constraint::Fill(1),
         ])
         .areas(mid);
+
         frame.render_widget(Clear, popup);
         frame.render_widget(&app.input, popup);
     }
+}
+
+fn new_input() -> TextArea<'static> {
+    // reset input and toggle
+    let mut input = TextArea::default();
+    input.set_placeholder_text("List name + Enter");
+    input.set_placeholder_style(Style::default().fg(Color::Cyan));
+    input.set_alignment(Alignment::Center);
+    input.set_block(
+        Block::new()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Cyan)),
+    );
+    input
 }
 
 fn handle_add_popup(app: &mut App, key: KeyEvent) {
@@ -103,7 +109,7 @@ fn handle_add_popup(app: &mut App, key: KeyEvent) {
             }
 
             // reset input and toggle
-            app.input = TextArea::default();
+            app.input = new_input();
             app.show_add = false;
         }
 
@@ -120,9 +126,7 @@ fn main() -> std::io::Result<()> {
     let loaded_store = backend::load(&path);
 
     // initialize textarea for inputting text
-    let mut input = TextArea::default();
-    input.set_placeholder_text("List name + Enter");
-    input.set_alignment(Alignment::Center);
+    let input = new_input();
 
     // initialize app
     let mut app = App {
@@ -138,7 +142,7 @@ fn main() -> std::io::Result<()> {
             match event::read()? {
                 // wait for key events
                 Event::Key(key) if key.kind == KeyEventKind::Press => {
-                    //
+                    // specified key events
                     if app.show_add {
                         handle_add_popup(&mut app, key);
                     } else {
