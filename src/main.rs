@@ -1,6 +1,6 @@
 use crossterm::event::{
     self,
-    Event::{self},
+    Event::{self, Key},
     KeyCode::{self},
     KeyEvent, KeyEventKind,
 };
@@ -69,6 +69,8 @@ fn view(app: &mut App, frame: &mut Frame) {
         frame.render_widget(Clear, popup);
         frame.render_widget(&app.input, popup);
     }
+
+    // --- enter -> see list items ---
 }
 
 // --- components ---
@@ -102,6 +104,7 @@ fn main_list_component(app: &mut App) -> List<'static> {
         .highlight_style(Modifier::REVERSED)
 }
 
+// --- app state handling ---
 fn handle_add_popup(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => app.show_add = false,
@@ -126,10 +129,14 @@ fn handle_add_popup(app: &mut App, key: KeyEvent) {
     }
 }
 
+// TODO: call a function that shows list items
+fn handle_show_list(app: &mut App, key: KeyEvent) {}
+
 struct App<'a> {
     store: Store,
     list_state: ListState,
     show_add: bool,
+    show_list: bool,
     input: TextArea<'a>,
 }
 
@@ -150,6 +157,7 @@ fn main() -> std::io::Result<()> {
         store: loaded_store,
         list_state: state,
         show_add: false,
+        show_list: false,
         input,
     };
 
@@ -163,10 +171,13 @@ fn main() -> std::io::Result<()> {
                     // specified key events
                     if app.show_add {
                         handle_add_popup(&mut app, key);
+                    } else if app.show_list {
+                        // TODO: call a function that shows list items
                     } else {
                         match key.code {
                             KeyCode::Char('q') => return Ok(()),
                             KeyCode::Char('a') => app.show_add = true,
+                            KeyCode::Enter => app.show_list = true,
                             KeyCode::Down | KeyCode::Char('j') => app.list_state.select_next(),
                             KeyCode::Up | KeyCode::Char('k') => app.list_state.select_previous(),
 
