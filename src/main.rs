@@ -70,7 +70,27 @@ fn view(app: &mut App, frame: &mut Frame) {
         frame.render_widget(&app.input, popup);
     }
 
-    // --- enter -> see list items ---
+    // --- list item layout ---
+    if app.show_list {
+        // clear main layout
+        frame.render_widget(Clear, main_area);
+        frame.render_widget(Clear, title_area);
+        frame.render_widget(Clear, instructions_area);
+
+        // list name -> title
+        let list_name: String = app.current_list.to_string();
+        frame.render_widget(
+            Paragraph::new(list_name.clone().bold()).centered(),
+            title_area,
+        );
+
+        // main list -> list items
+        frame.render_stateful_widget(
+            list_item_component(&list_name, app),
+            main_area,
+            &mut app.list_state,
+        );
+    }
 }
 
 // --- components ---
@@ -104,7 +124,29 @@ fn main_list_component(app: &mut App) -> List<'static> {
         .highlight_style(Modifier::REVERSED)
 }
 
+fn list_item_component(list_name: &String, app: &mut App) -> List<'static> {
+    let names = app
+        .store
+        .view_items_in_list(list_name)
+        .unwrap_or_else(|e| vec![e]);
+    List::new(names)
+        .block(Block::new().borders(Borders::ALL).title(" Lists "))
+        .highlight_symbol("> ")
+        .highlight_style(Modifier::REVERSED)
+}
+
 // --- app state handling ---
+
+// returns current selected list as String
+fn get_current_list_name(app: &mut App) -> String {
+    let names = app.store.view_my_lists().unwrap_or_else(|e| vec![e]);
+    app.list_state
+        .selected()
+        .and_then(|i| names.get(i))
+        .cloned()
+        .unwrap_or_default()
+}
+
 fn handle_add_popup(app: &mut App, key: KeyEvent) {
     match key.code {
         KeyCode::Esc => app.show_add = false,
@@ -137,6 +179,7 @@ struct App<'a> {
     list_state: ListState,
     show_add: bool,
     show_list: bool,
+    current_list: String,
     input: TextArea<'a>,
 }
 
@@ -158,6 +201,7 @@ fn main() -> std::io::Result<()> {
         list_state: state,
         show_add: false,
         show_list: false,
+        current_list: String::new(),
         input,
     };
 
@@ -173,6 +217,7 @@ fn main() -> std::io::Result<()> {
                         handle_add_popup(&mut app, key);
                     } else if app.show_list {
                         // TODO: call a function that shows list items
+                        app.current_list = get_current_list_name(&mut app);
                     } else {
                         match key.code {
                             KeyCode::Char('q') => return Ok(()),
